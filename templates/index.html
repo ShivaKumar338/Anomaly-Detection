@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SMD Anomaly Prediction Workbench</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <p class="eyebrow">Machine 1-1 · LSTM Autoencoder</p>
+          <h1>Anomaly prediction workbench</h1>
+          <p class="subtitle">Submit telemetry for 40 consecutive timesteps and inspect reconstruction error.</p>
+        </div>
+        <a class="docs-link" href="/api/schema" target="_blank">API schema ↗</a>
+      </header>
+
+      <section class="contract-grid">
+        <article><span>Input</span><strong>40 × 11</strong><small>timesteps × metrics</small></article>
+        <article><span>Model output</span><strong>440 values</strong><small>40 × 11 reconstruction</small></article>
+        <article><span>Default threshold</span><strong id="contractThreshold">0.000350</strong><small>from notebook</small></article>
+      </section>
+
+      <nav class="tabs" aria-label="Input method">
+        <button class="tab active" data-tab="csv">CSV upload</button>
+        <button class="tab" data-tab="paste">Paste values</button>
+      </nav>
+
+      <section class="panel">
+        <div id="csvPanel" class="tab-panel">
+          <h2>Upload telemetry CSV</h2>
+          <p>Include the 11 feature columns below. The upload API creates sequences in steps of 10 rows by default.</p>
+          <div class="drop-zone">
+            <input id="fileInput" type="file" accept=".csv,text/csv">
+            <label for="fileInput">Choose CSV</label>
+            <span id="fileName">No file selected</span>
+          </div>
+          <div class="controls">
+            <label>Sequence step <input id="stepInput" type="number" min="1" value="10"></label>
+            <label>Threshold <input id="uploadThreshold" type="number" min="0" step="0.000001" value="0.000350"></label>
+            <button id="uploadButton" class="primary">Run prediction</button>
+          </div>
+        </div>
+
+        <div id="pastePanel" class="tab-panel hidden">
+          <h2>Paste 40 rows</h2>
+          <p>One row per timestep, values in feature-column order. Commas or tabs are accepted.</p>
+          <p class="feature-list" id="featureList"></p>
+          <textarea id="sequenceInput" rows="12" spellcheck="false" placeholder="cpu_r,load_1,... (40 rows x 11 values)"></textarea>
+          <div class="controls">
+            <button id="sampleButton" type="button">Load 40-row sample</button>
+            <button id="randomTextButton" type="button">Load random text rows</button>
+            <label>Threshold <input id="pasteThreshold" type="number" min="0" step="0.000001" value="0.000350"></label>
+            <button id="pasteButton" class="primary">Run prediction</button>
+          </div>
+        </div>
+
+        <div id="status" class="status hidden" role="status"></div>
+        <div id="results"></div>
+      </section>
+
+      <section class="developer-note">
+        <h2>Developer handoff</h2>
+        <p>Frontend: <code>templates/index.html</code> and <code>static/</code>. Prediction API: <code>POST /api/predict</code>, <code>POST /api/predict-upload</code>, and <code>GET /api/schema</code>. The backend contract is intentionally separate so an agent/full-stack service can call the same endpoints.</p>
+      </section>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
