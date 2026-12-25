@@ -519,3 +519,125 @@ async def test_ingest_returns_500_when_prediction_fails(
     assert response.status_code == 500
     assert "ML prediction processing failed" in response.json()["detail"]
     assert repository.list_all() == []
+
+
+# ============================================================
+# INVESTIGATION API TESTS
+# ============================================================
+
+def make_telemetry_record():
+    return {
+        "cpu_r": 0.8,
+        "load_1": 0.7,
+        "load_5": 0.6,
+        "mem_u": 0.5,
+        "disk_q": 0.2,
+        "disk_r": 0.1,
+        "disk_w": 0.1,
+        "disk_u": 0.3,
+        "eth1_fi": 0.4,
+        "eth1_fo": 0.4,
+        "tcp_timeouts": 0.0,
+    }
+
+
+def make_log_records():
+    now = datetime.now(timezone.utc).isoformat()
+
+    return [
+        {
+            "timestamp": now,
+            "level": "WARNING",
+            "message": "CPU utilization is unusually high.",
+        },
+        {
+            "timestamp": now,
+            "level": "ERROR",
+            "message": "Service response time exceeded the limit.",
+        },
+    ]
+
+
+@pytest.mark.anyio
+async def test_investigate_incident_collects_all_evidence(
+    client,
+    repository,
+    sample_incident,
+):
+    saved = repository.save(sample_incident)
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/investigate",
+        json={
+            "telemetry_records": [make_telemetry_record()],
+            "log_records": make_log_records(),
+        },
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["incident_id"] == saved.incident_id
+    assert result["investigation_status"] == "completed"
+    assert result["investigation_plan"]
+
+    assert result["anomaly_evidence_status"] == "completed"
+    assert result["telemetry_evidence_status"] == "completed"
+    assert result["log_evidence_status"] == "completed"
+
+    sources = {
+        item["source"]
+        for item in result["collected_evidence"]
+    }
+
+    assert sources == {
+        "anomaly_detection_model",
+        "telemetry_records",
+        "system_logs",
+    }
+
+    assert len(result["collected_evidence"]) == 3
+    assert result["errors"] == []
+
+    # Investigation must not change the incident lifecycle status.
+    stored = repository.get_by_id(saved.incident_id)
+
+    assert stored.status == saved.status
+
+
+@pytest.mark.anyio
+async def test_investigate_incident_without_optional_sources(
+    client,
+    repository,
+    sample_incident,
+):
+    saved = repository.save(sample_incident)
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/investigate",
+        json={},
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["investigation_status"] == "completed"
+    assert result["anomaly_evidence_status"] == "completed"
+    assert result["telemetry_evidence_status"] == "unavailable"
+    assert result["log_evidence_status"] == "unavailable"
+
+    assert len(result["collected_evidence"]) == 1
+    assert result["errors"] == []
+
+
+@pytest.mark.anyio
+async def test_investigate_nonexistent_incident_returns_404(client):
+    response = await client.post(
+        "/api/incidents/nonexistent-id/investigate",
+        json={},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Incident not found"

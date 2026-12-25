@@ -1,5 +1,7 @@
 
 import math
+from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import (
@@ -11,6 +13,9 @@ from pydantic import (
 )
 
 from incident_copilot.ingestion.prediction_client import PredictionResult
+from incident_copilot.investigation.workflow import (
+    create_investigation_workflow,
+)
 from incident_copilot.schemas.incident import (
     Incident,
     IncidentStatus,
@@ -104,6 +109,27 @@ class UpdateIncidentStatusRequest(BaseModel):
     new_status: IncidentStatus
 
 
+class InvestigationRequest(BaseModel):
+    """Optional telemetry and log data for incident investigation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    telemetry_records: list[dict[str, Any]] = Field(
+        default_factory=list
+    )
+
+    telemetry_thresholds: dict[str, float] = Field(
+        default_factory=dict
+    )
+
+    log_records: list[dict[str, Any]] = Field(
+        default_factory=list
+    )
+
+    log_start_time: datetime | None = None
+    log_end_time: datetime | None = None
+
+
 @router.post("/ingest", response_model=list[Incident], status_code=200)
 def ingest_incidents(payload: IngestIncidentsRequest):
     """
@@ -168,6 +194,74 @@ def ingest_incidents(payload: IngestIncidentsRequest):
         machine_id=payload.machine_id,
         predictions=predictions,
     )
+
+
+@router.post("/{incident_id}/investigate")
+def investigate_incident(
+    incident_id: str,
+    payload: InvestigationRequest,
+):
+    """
+    Execute the LangGraph investigation workflow for an incident.
+
+    Investigation is observational:
+    - It does not update incident status.
+    - It does not perform root cause analysis.
+    - It does not execute remediation.
+    """
+
+    incident = repository.get_by_id(incident_id)
+
+    if incident is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found",
+        )
+
+    initial_state = {
+        "incident_id": incident_id,
+        "incident_context": {},
+        "investigation_plan": [],
+        "collected_evidence": [],
+        "telemetry_records": payload.telemetry_records,
+        "telemetry_thresholds": payload.telemetry_thresholds,
+        "log_records": payload.log_records,
+        "log_start_time": payload.log_start_time,
+        "log_end_time": payload.log_end_time,
+        "anomaly_evidence_status": "pending",
+        "telemetry_evidence_status": "pending",
+        "log_evidence_status": "pending",
+        "investigation_status": "pending",
+        "errors": [],
+    }
+
+    try:
+        workflow = create_investigation_workflow(repository)
+        result = workflow.invoke(initial_state)
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Investigation workflow execution failed: {exc}",
+        ) from exc
+
+    return {
+        "incident_id": result["incident_id"],
+        "incident_context": result.get("incident_context", {}),
+        "investigation_plan": result.get("investigation_plan", []),
+        "collected_evidence": result.get("collected_evidence", []),
+        "anomaly_evidence_status": result.get(
+            "anomaly_evidence_status", "pending"
+        ),
+        "telemetry_evidence_status": result.get(
+            "telemetry_evidence_status", "pending"
+        ),
+        "log_evidence_status": result.get(
+            "log_evidence_status", "pending"
+        ),
+        "investigation_status": result["investigation_status"],
+        "errors": result.get("errors", []),
+    }
 
 
 @router.get("/", response_model=list[Incident])
