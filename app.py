@@ -257,7 +257,11 @@ def schema():
 @app.post("/api/predict")
 def predict_json(payload: PredictionRequest):
     try:
-        threshold = float(payload.threshold)
+        threshold = float(
+            payload.threshold
+            if payload.threshold is not None
+            else DEFAULT_THRESHOLD
+        )
 
         if not np.isfinite(threshold) or threshold < 0:
             raise ValueError(
