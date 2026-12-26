@@ -7,6 +7,11 @@ import pytest
 import app as main_app
 import incident_copilot.api as incident_api
 
+from incident_copilot.rca.schemas import (
+    RCAConclusion,
+    RCAReport,
+    RootCauseHypothesis,
+)
 from incident_copilot.schemas.incident import (
     AnomalyEvidence,
     Incident,
@@ -14,6 +19,10 @@ from incident_copilot.schemas.incident import (
 from incident_copilot.storage.database import initialize_database
 from incident_copilot.storage.incident_repository import IncidentRepository
 
+
+# ============================================================
+# FIXTURES
+# ============================================================
 
 @pytest.fixture
 def anyio_backend():
@@ -223,6 +232,7 @@ def mock_prediction_function(results):
     The function receives all sequences together and returns
     one prediction dictionary for each sequence.
     """
+
     def predict(sequences, threshold):
         return [
             {
@@ -380,12 +390,10 @@ async def test_ingest_uses_batch_prediction(
 
     assert response.status_code == 200
 
-    # All three windows must be processed in one model call.
     assert len(calls) == 1
     assert calls[0]["sequence_count"] == 3
     assert calls[0]["threshold"] == 0.000350
 
-    # The two anomaly windows overlap and become one incident.
     assert len(response.json()) == 1
     assert len(response.json()[0]["evidence"]) == 2
 
@@ -522,7 +530,7 @@ async def test_ingest_returns_500_when_prediction_fails(
 
 
 # ============================================================
-# INVESTIGATION API TESTS
+# INVESTIGATION API TEST HELPERS
 # ============================================================
 
 def make_telemetry_record():
@@ -557,6 +565,10 @@ def make_log_records():
         },
     ]
 
+
+# ============================================================
+# INVESTIGATION API TESTS
+# ============================================================
 
 @pytest.mark.anyio
 async def test_investigate_incident_collects_all_evidence(
@@ -600,7 +612,6 @@ async def test_investigate_incident_collects_all_evidence(
     assert len(result["collected_evidence"]) == 3
     assert result["errors"] == []
 
-    # Investigation must not change the incident lifecycle status.
     stored = repository.get_by_id(saved.incident_id)
 
     assert stored.status == saved.status
@@ -641,3 +652,377 @@ async def test_investigate_nonexistent_incident_returns_404(client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Incident not found"
+
+
+# ============================================================
+# ROOT CAUSE ANALYSIS API TEST HELPERS
+# ============================================================
+
+def make_rca_payload(
+    incident_id,
+    investigation_status="completed",
+    telemetry_status="completed",
+    log_status="completed",
+):
+    return {
+        "investigation": {
+            "incident_id": incident_id,
+            "incident_context": {
+                "machine_id": "machine-1",
+                "title": "Anomaly detected on machine-1",
+                "description": "Test anomaly incident",
+            },
+            "investigation_plan": [
+                "Inspect anomaly evidence",
+                "Correlate telemetry and logs",
+            ],
+            "collected_evidence": [
+                {
+                    "source": "anomaly_detection_model",
+                    "evidence_count": 1,
+                    "evidence": [
+                        {
+                            "mse": 0.001,
+                            "threshold": 0.000350,
+                            "model_name": "lstm_autoencoder",
+                            "sequence_length": 40,
+                            "start_row": 0,
+                            "end_row": 39,
+                            "detected_at": datetime.now(
+                                timezone.utc
+                            ).isoformat(),
+                            "exceeded_threshold": True,
+                        }
+                    ],
+                }
+            ],
+            "anomaly_evidence_status": "completed",
+            "telemetry_evidence_status": telemetry_status,
+            "log_evidence_status": log_status,
+            "investigation_status": investigation_status,
+            "errors": [],
+        },
+        "telemetry_records": [],
+        "telemetry_thresholds": {},
+        "log_records": [],
+        "log_start_time": None,
+        "log_end_time": None,
+    }
+
+
+def make_mock_rca_report(incident_id):
+    hypothesis = RootCauseHypothesis(
+        title="Insufficient evidence to determine root cause",
+        explanation=(
+            "The available anomaly evidence confirms unusual "
+            "model reconstruction error, but does not establish "
+            "the underlying cause."
+        ),
+        supporting_evidence=[],
+        contradicting_evidence=[],
+        missing_evidence=[
+            "Additional telemetry and system logs are required."
+        ],
+        confidence_estimate=0.2,
+        confidence_level="low",
+    )
+
+    return RCAReport(
+        incident_id=incident_id,
+        conclusion=RCAConclusion.INSUFFICIENT_EVIDENCE,
+        summary=(
+            "The available evidence is insufficient to determine "
+            "a reliable root cause."
+        ),
+        hypotheses=[hypothesis],
+        limitations=[
+            "Insufficient supporting evidence."
+        ],
+    )
+
+
+class MockRCAWorkflow:
+    def __init__(
+        self,
+        result=None,
+        error=None,
+        captured_state=None,
+    ):
+        self.result = result
+        self.error = error
+        self.captured_state = captured_state
+
+    def invoke(self, state):
+        if self.captured_state is not None:
+            self.captured_state.update(state)
+
+        if self.error is not None:
+            raise self.error
+
+        return {
+            **state,
+            **self.result,
+        }
+
+
+# ============================================================
+# ROOT CAUSE ANALYSIS API TESTS
+# ============================================================
+
+@pytest.mark.anyio
+async def test_rca_endpoint_completes_successfully(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    report = make_mock_rca_report(saved.incident_id)
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_rca_workflow",
+        lambda: MockRCAWorkflow(
+            result={
+                "rca_status": "inconclusive",
+                "rca_report": report,
+                "errors": [],
+            }
+        ),
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/rca",
+        json=make_rca_payload(saved.incident_id),
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["incident_id"] == saved.incident_id
+    assert result["rca_status"] == "inconclusive"
+    assert result["report"]["conclusion"] == "insufficient_evidence"
+    assert result["report"]["hypotheses"]
+    assert result["errors"] == []
+
+
+@pytest.mark.anyio
+async def test_rca_nonexistent_incident_returns_404(client):
+    response = await client.post(
+        "/api/incidents/nonexistent-id/rca",
+        json=make_rca_payload("nonexistent-id"),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Incident not found"
+
+
+@pytest.mark.anyio
+async def test_rca_rejects_incomplete_investigation(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    def workflow_must_not_run():
+        pytest.fail(
+            "RCA workflow must not run for incomplete investigation"
+        )
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_rca_workflow",
+        workflow_must_not_run,
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/rca",
+        json=make_rca_payload(
+            saved.incident_id,
+            investigation_status="in_progress",
+        ),
+    )
+
+    assert response.status_code == 409
+    assert "requires a completed investigation" in (
+        response.json()["detail"]
+    )
+
+
+@pytest.mark.anyio
+async def test_rca_rejects_investigation_for_another_incident(
+    client,
+    repository,
+    sample_incident,
+):
+    saved = repository.save(sample_incident)
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/rca",
+        json=make_rca_payload("another-incident-id"),
+    )
+
+    assert response.status_code == 422
+    assert "does not match" in response.json()["detail"]
+
+
+@pytest.mark.anyio
+async def test_rca_preserves_unavailable_source_limitations(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    captured_state = {}
+
+    report = make_mock_rca_report(saved.incident_id)
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_rca_workflow",
+        lambda: MockRCAWorkflow(
+            result={
+                "rca_status": "inconclusive",
+                "rca_report": report,
+                "errors": [],
+            },
+            captured_state=captured_state,
+        ),
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/rca",
+        json=make_rca_payload(
+            saved.incident_id,
+            telemetry_status="unavailable",
+            log_status="unavailable",
+        ),
+    )
+
+    assert response.status_code == 200
+
+    assert captured_state["telemetry_evidence_status"] == "unavailable"
+    assert captured_state["log_evidence_status"] == "unavailable"
+
+    assert any(
+        "Telemetry evidence status: unavailable" in item
+        for item in captured_state["limitations"]
+    )
+
+    assert any(
+        "System logs evidence status: unavailable" in item
+        for item in captured_state["limitations"]
+    )
+
+
+@pytest.mark.anyio
+async def test_rca_passes_original_source_records_to_workflow(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    captured_state = {}
+    report = make_mock_rca_report(saved.incident_id)
+
+    telemetry = [make_telemetry_record()]
+    logs = make_log_records()
+    thresholds = {"cpu_r": 0.7}
+
+    payload = make_rca_payload(saved.incident_id)
+    payload["telemetry_records"] = telemetry
+    payload["telemetry_thresholds"] = thresholds
+    payload["log_records"] = logs
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_rca_workflow",
+        lambda: MockRCAWorkflow(
+            result={
+                "rca_status": "inconclusive",
+                "rca_report": report,
+                "errors": [],
+            },
+            captured_state=captured_state,
+        ),
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/rca",
+        json=payload,
+    )
+
+    assert response.status_code == 200
+
+    assert captured_state["telemetry_records"] == telemetry
+    assert captured_state["telemetry_thresholds"] == thresholds
+    assert captured_state["log_records"] == logs
+
+
+@pytest.mark.anyio
+async def test_rca_returns_500_when_workflow_raises(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_rca_workflow",
+        lambda: MockRCAWorkflow(
+            error=RuntimeError("Mock RCA workflow failure")
+        ),
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/rca",
+        json=make_rca_payload(saved.incident_id),
+    )
+
+    assert response.status_code == 500
+    assert "RCA workflow execution failed" in response.json()["detail"]
+
+
+@pytest.mark.anyio
+async def test_rca_returns_500_when_workflow_reports_failure(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_rca_workflow",
+        lambda: MockRCAWorkflow(
+            result={
+                "rca_status": "failed",
+                "rca_report": None,
+                "errors": ["Mock reasoning failure"],
+            }
+        ),
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/rca",
+        json=make_rca_payload(saved.incident_id),
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"]["message"] == (
+        "Root cause analysis failed"
+    )
+    assert "Mock reasoning failure" in (
+        response.json()["detail"]["errors"]
+    )
