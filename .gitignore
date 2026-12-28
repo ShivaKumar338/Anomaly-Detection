@@ -37,6 +37,3 @@ Thumbs.db
 
 # Local incident database
 /data/incident_copilot.db
-
-# Trained ML model artifact
-/lstm_autoencoder_model.keras
