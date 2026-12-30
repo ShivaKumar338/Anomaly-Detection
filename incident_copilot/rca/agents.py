@@ -1,6 +1,7 @@
 
 from typing import Any
 
+from incident_copilot.knowledge.self_rag import SelfRAGService
 from incident_copilot.rca.evidence_correlator import correlate_evidence
 from incident_copilot.rca.hypothesis_generator import generate_hypotheses
 from incident_copilot.rca.reasoning import reason_about_evidence
@@ -33,7 +34,8 @@ def evidence_correlation_agent(state: RCAState) -> dict[str, Any]:
             "rca_status": "in_progress",
         }
 
-    except Exception as exc:
+    # Agent boundary: convert unexpected failures into workflow state.
+    except Exception as exc:  # noqa: BLE001
         return {
             "rca_status": "failed",
             "errors": [
@@ -47,8 +49,9 @@ def hypothesis_generation_agent(state: RCAState) -> dict[str, Any]:
     """Generate deterministic baseline root-cause hypotheses."""
     try:
         correlation_result = state.get("correlation_result")
+
         if not isinstance(correlation_result, dict):
-            raise ValueError("Correlation result is unavailable.")
+            raise TypeError("Correlation result is unavailable.")
 
         result = generate_hypotheses(
             correlation_result=correlation_result,
@@ -63,7 +66,8 @@ def hypothesis_generation_agent(state: RCAState) -> dict[str, Any]:
             ])),
         }
 
-    except Exception as exc:
+    # Agent boundary: preserve failure details for the RCA workflow.
+    except Exception as exc:  # noqa: BLE001
         return {
             "rca_status": "failed",
             "errors": [
@@ -73,22 +77,131 @@ def hypothesis_generation_agent(state: RCAState) -> dict[str, Any]:
         }
 
 
+def knowledge_retrieval_agent(state: RCAState) -> dict[str, Any]:
+    """
+    Retrieve relevant operational knowledge using Self-RAG.
+
+    Retrieved knowledge is contextual information only.
+    It must never become authoritative incident evidence.
+    Retrieval failures do not stop the RCA workflow.
+    """
+    try:
+        incident_context = state.get("incident_context", {})
+        correlation_result = state.get("correlation_result", {})
+        hypotheses = state.get("hypotheses", [])
+
+        if not isinstance(incident_context, dict):
+            raise TypeError("Incident context must be a dictionary.")
+
+        if not isinstance(correlation_result, dict):
+            raise TypeError("Correlation result must be a dictionary.")
+
+        if not isinstance(hypotheses, list):
+            raise TypeError("Hypotheses must be a list.")
+
+        query_parts: list[str] = []
+
+        # Incident description.
+        description = incident_context.get("description")
+        if isinstance(description, str) and description.strip():
+            query_parts.append(description.strip())
+
+        # Relevant incident metadata.
+        for key in (
+            "service_name",
+            "service",
+            "severity",
+            "incident_type",
+        ):
+            value = incident_context.get(key)
+
+            if isinstance(value, str) and value.strip():
+                query_parts.append(f"{key}: {value.strip()}")
+
+        # Baseline hypothesis titles.
+        for hypothesis in hypotheses[:3]:
+            if isinstance(hypothesis, dict):
+                title = hypothesis.get("title")
+            else:
+                title = getattr(hypothesis, "title", None)
+
+            if isinstance(title, str) and title.strip():
+                query_parts.append(f"Hypothesis: {title.strip()}")
+
+        # Correlated observations.
+        observations = correlation_result.get("observations", [])
+
+        if isinstance(observations, list):
+            for observation in observations[:3]:
+                if isinstance(observation, dict):
+                    description = observation.get("description")
+
+                    if isinstance(description, str) and description.strip():
+                        query_parts.append(
+                            f"Observation: {description.strip()}"
+                        )
+
+        query = "\n".join(query_parts).strip()
+
+        if not query:
+            return {
+                "knowledge_context": [],
+                "limitations": list(dict.fromkeys([
+                    *state.get("limitations", []),
+                    "Knowledge retrieval skipped: no usable incident query.",
+                ])),
+            }
+
+        service = SelfRAGService(top_k=5)
+        result = service.retrieve(query)
+
+        relevant_chunks = result.relevant_chunks
+
+        if not isinstance(relevant_chunks, list):
+            relevant_chunks = []
+
+        return {
+            "knowledge_context": relevant_chunks,
+            "limitations": list(dict.fromkeys([
+                *state.get("limitations", []),
+                *result.limitations,
+            ])),
+        }
+
+    # Optional enrichment: retrieval failures must not break RCA.
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "knowledge_context": [],
+            "limitations": list(dict.fromkeys([
+                *state.get("limitations", []),
+                f"Knowledge retrieval unavailable: {exc}",
+            ])),
+        }
+
+
 def reasoning_agent(state: RCAState) -> dict[str, Any]:
-    """Evaluate baseline hypotheses using the configured Groq model."""
+    """Evaluate baseline hypotheses using Groq and optional knowledge context."""
     try:
         correlation_result = state.get("correlation_result")
+
         if not isinstance(correlation_result, dict):
-            raise ValueError("Correlation result is unavailable.")
+            raise TypeError("Correlation result is unavailable.")
 
         baseline_hypotheses = [
             hypothesis.model_dump(mode="json")
             for hypothesis in state.get("hypotheses", [])
         ]
 
+        knowledge_context = state.get("knowledge_context", [])
+
+        if not isinstance(knowledge_context, list):
+            knowledge_context = []
+
         result = reason_about_evidence(
             correlation_result=correlation_result,
             baseline_hypotheses=baseline_hypotheses,
             incident_context=state.get("incident_context", {}),
+            knowledge_context=knowledge_context,
         )
 
         return {
@@ -99,7 +212,8 @@ def reasoning_agent(state: RCAState) -> dict[str, Any]:
             ])),
         }
 
-    except Exception as exc:
+    # Agent boundary: convert LLM and reasoning failures into workflow state.
+    except Exception as exc:  # noqa: BLE001
         return {
             "rca_status": "failed",
             "errors": [
@@ -119,7 +233,7 @@ def evidence_validation_agent(state: RCAState) -> dict[str, Any]:
             raise ValueError("LLM reasoning result is unavailable.")
 
         if not isinstance(correlation_result, dict):
-            raise ValueError("Correlation result is unavailable.")
+            raise TypeError("Correlation result is unavailable.")
 
         validated = validate_rca_output(
             rca_output=reasoning_result,
@@ -137,7 +251,8 @@ def evidence_validation_agent(state: RCAState) -> dict[str, Any]:
             ])),
         }
 
-    except Exception as exc:
+    # Agent boundary: validation failures must be recorded in RCA state.
+    except Exception as exc:  # noqa: BLE001
         return {
             "rca_status": "failed",
             "errors": [
@@ -195,7 +310,8 @@ def rca_finalizer_agent(state: RCAState) -> dict[str, Any]:
             "rca_status": status,
         }
 
-    except Exception as exc:
+    # Finalization boundary: return a structured failure instead of crashing.
+    except Exception as exc:  # noqa: BLE001
         return {
             "rca_status": "failed",
             "errors": [

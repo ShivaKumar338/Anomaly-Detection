@@ -107,5 +107,5 @@ def test_rejects_non_finite_thresholds(telemetry_records):
 
 
 def test_rejects_non_dictionary_records():
-    with pytest.raises(ValueError, match="must be a dictionary"):
+    with pytest.raises(TypeError, match="must be a dictionary"):
         inspect_telemetry(["invalid"])

@@ -1,7 +1,6 @@
 
 from typing import Any, Literal, TypedDict
 
-
 InvestigationStatus = Literal[
     "pending",
     "in_progress",

@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -11,10 +11,9 @@ from incident_copilot.investigation.agents import (
     planning_agent,
     telemetry_evidence_agent,
 )
-from incident_copilot.investigation.state import InvestigationState
+from incident_copilot.schemas.incident import AnomalyEvidence, Incident
 from incident_copilot.storage.database import initialize_database
 from incident_copilot.storage.incident_repository import IncidentRepository
-from incident_copilot.schemas.incident import Incident, AnomalyEvidence
 
 
 @pytest.fixture
@@ -26,7 +25,7 @@ def repository(tmp_path):
 
 @pytest.fixture
 def incident_context():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return {
         "incident_id": "test-incident-1",
@@ -161,7 +160,7 @@ def test_telemetry_agent_handles_unavailable_source(base_state):
 def test_log_agent_collects_evidence(base_state):
     base_state["log_records"] = [
         {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "level": "ERROR",
             "message": "Database connection failed",
         }

@@ -1,6 +1,7 @@
 
-from datetime import datetime
 from typing import Any
+
+from pydantic import ValidationError
 
 from incident_copilot.rca.reasoning import RCAReasoningOutput
 from incident_copilot.rca.schemas import (
@@ -27,7 +28,7 @@ def _parse_reference(
 
     try:
         return EvidenceReference.model_validate(observation)
-    except Exception:
+    except ValidationError:
         return None
 
 
@@ -53,14 +54,14 @@ def validate_rca_output(
     raw_observations = correlation_result.get("observations", [])
 
     if not isinstance(raw_observations, list):
-        raise ValueError("Collected observations must be a list.")
+        raise TypeError("Collected observations must be a list.")
 
     # Build the authoritative evidence reference set.
     valid_evidence = set()
 
     for index, observation in enumerate(raw_observations):
         if not isinstance(observation, dict):
-            raise ValueError(
+            raise TypeError(
                 f"Collected observation {index} has an invalid structure."
             )
 

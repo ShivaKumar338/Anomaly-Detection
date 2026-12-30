@@ -3,8 +3,8 @@ import math
 from datetime import datetime
 from typing import Any
 
-from incident_copilot.rca.schemas import EvidenceReference
 from incident_copilot.investigation.telemetry import TELEMETRY_FEATURES
+from incident_copilot.rca.schemas import EvidenceReference
 
 
 def _parse_timestamp(value: Any) -> datetime | None:
@@ -12,7 +12,7 @@ def _parse_timestamp(value: Any) -> datetime | None:
 
     if isinstance(value, str):
         try:
-            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            value = datetime.fromisoformat(value)
         except ValueError:
             return None
 
@@ -52,14 +52,13 @@ def correlate_evidence(
     without asserting temporal relationships.
     """
 
-    if correlation_window_seconds is not None:
-        if (
-            not math.isfinite(correlation_window_seconds)
-            or correlation_window_seconds <= 0
-        ):
-            raise ValueError(
-                "correlation_window_seconds must be a positive finite number"
-            )
+    if correlation_window_seconds is not None and (
+        not math.isfinite(correlation_window_seconds)
+        or correlation_window_seconds <= 0
+    ):
+        raise ValueError(
+            "correlation_window_seconds must be a positive finite number"
+        )
 
     telemetry_records = telemetry_records or []
     telemetry_thresholds = telemetry_thresholds or {}

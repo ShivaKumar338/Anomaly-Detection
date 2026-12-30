@@ -2,7 +2,6 @@
 import math
 from typing import Any
 
-
 TELEMETRY_FEATURES = [
     "cpu_r",
     "load_1",
@@ -46,7 +45,7 @@ def inspect_telemetry(
 
     for index, record in enumerate(records):
         if not isinstance(record, dict):
-            raise ValueError(
+            raise TypeError(
                 f"Telemetry record {index} must be a dictionary"
             )
 

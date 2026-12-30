@@ -1,5 +1,6 @@
+from datetime import UTC, datetime
+
 import pytest
-from datetime import datetime, timezone
 
 from incident_copilot.investigation.context_loader import (
     IncidentNotFoundError,
@@ -24,7 +25,7 @@ def repository(tmp_path):
 
 @pytest.fixture
 def sample_incident():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     evidence = AnomalyEvidence(
         mse=0.0008,

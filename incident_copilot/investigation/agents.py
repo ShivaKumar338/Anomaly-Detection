@@ -1,5 +1,6 @@
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from incident_copilot.investigation.context_loader import (
     load_incident_context,
@@ -35,7 +36,8 @@ def create_context_agent(
                 "investigation_status": "in_progress",
             }
 
-        except Exception as exc:
+        # Agent boundary: convert unexpected failures into workflow state.
+        except Exception as exc:  # noqa: BLE001
             return {
                 "investigation_status": "failed",
                 "errors": [
@@ -84,7 +86,8 @@ def anomaly_evidence_agent(
             "anomaly_evidence_status": "completed",
         }
 
-    except Exception as exc:
+        # Agent boundary: preserve evidence inspection failures.
+    except Exception as exc:  # noqa: BLE001
         return {
             "anomaly_evidence_status": "failed",
             "errors": [
@@ -120,7 +123,8 @@ def telemetry_evidence_agent(
             "telemetry_evidence_status": "completed",
         }
 
-    except Exception as exc:
+        # Agent boundary: preserve telemetry inspection failures.
+    except Exception as exc:  # noqa: BLE001
         return {
             "telemetry_evidence_status": "failed",
             "errors": [
@@ -157,7 +161,8 @@ def log_evidence_agent(
             "log_evidence_status": "completed",
         }
 
-    except Exception as exc:
+        # Agent boundary: preserve log inspection failures.
+    except Exception as exc:  # noqa: BLE001
         return {
             "log_evidence_status": "failed",
             "errors": [
@@ -181,9 +186,7 @@ def investigation_finalizer_agent(
     if (
         state.get("investigation_status") == "failed"
         or "failed" in source_statuses
-    ):
-        status = "failed"
-    elif "pending" in source_statuses:
+    ) or "pending" in source_statuses:
         status = "failed"
     else:
         status = "completed"

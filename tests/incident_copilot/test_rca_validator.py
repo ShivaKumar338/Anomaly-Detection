@@ -130,7 +130,7 @@ def test_likely_conclusion_preserved_when_causality_is_established():
 def test_invalid_correlation_observations_are_rejected():
     output = make_output()
 
-    with pytest.raises(ValueError, match="invalid structure"):
+    with pytest.raises(TypeError, match="invalid structure"):
         validate_rca_output(
             output,
             {"observations": ["invalid"]},

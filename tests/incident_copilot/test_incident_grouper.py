@@ -1,5 +1,5 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -7,8 +7,7 @@ from incident_copilot.ingestion.event_normalizer import normalize_prediction
 from incident_copilot.ingestion.incident_grouper import group_overlapping_incidents
 from incident_copilot.ingestion.prediction_client import PredictionResult
 
-
-BASE_TIME = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
+BASE_TIME = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
 
 
 def make_incident(machine_id: str, start: int, end: int, minute: int = 0):

@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from incident_copilot.ingestion.event_normalizer import (
     normalize_prediction,
@@ -75,7 +75,7 @@ def test_normalized_incident_preserves_ml_evidence():
 
 
 def test_normalizer_preserves_detection_timestamp():
-    timestamp = datetime(2026, 12, 25, 10, 30, tzinfo=timezone.utc)
+    timestamp = datetime(2026, 12, 25, 10, 30, tzinfo=UTC)
 
     result = PredictionResult(
         mse=0.0008,

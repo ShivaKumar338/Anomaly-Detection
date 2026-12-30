@@ -90,7 +90,7 @@ def test_inspect_anomaly_evidence_rejects_invalid_evidence_item():
         "evidence": ["invalid"],
     }
 
-    with pytest.raises(ValueError, match="Each evidence item must be a dictionary"):
+    with pytest.raises(TypeError, match="Each evidence item must be a dictionary"):
         inspect_anomaly_evidence(context)
 
 

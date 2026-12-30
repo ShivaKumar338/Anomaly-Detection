@@ -1,12 +1,11 @@
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
 import app as main_app
 import incident_copilot.api as incident_api
-
 from incident_copilot.rca.schemas import (
     RCAConclusion,
     RCAReport,
@@ -18,7 +17,6 @@ from incident_copilot.schemas.incident import (
 )
 from incident_copilot.storage.database import initialize_database
 from incident_copilot.storage.incident_repository import IncidentRepository
-
 
 # ============================================================
 # FIXTURES
@@ -56,7 +54,7 @@ def repository(tmp_path, monkeypatch):
 
 @pytest.fixture
 def sample_incident():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     evidence = AnomalyEvidence(
         mse=0.001,
@@ -550,7 +548,7 @@ def make_telemetry_record():
 
 
 def make_log_records():
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     return [
         {
@@ -689,7 +687,7 @@ def make_rca_payload(
                             "start_row": 0,
                             "end_row": 39,
                             "detected_at": datetime.now(
-                                timezone.utc
+                                UTC
                             ).isoformat(),
                             "exceeded_threshold": True,
                         }

@@ -28,7 +28,6 @@ from incident_copilot.storage.incident_repository import (
     IncidentRepository,
 )
 
-
 router = APIRouter(
     prefix="/api/incidents",
     tags=["Incidents"],

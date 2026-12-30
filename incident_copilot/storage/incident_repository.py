@@ -1,6 +1,6 @@
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from incident_copilot.schemas.incident import Incident, IncidentStatus
@@ -71,7 +71,6 @@ class IncidentRepository:
         limit: int = 100,
         offset: int = 0,
     ) -> list[Incident]:
-
         if limit < 1 or offset < 0:
             raise ValueError(
                 "limit must be positive and offset non-negative"
@@ -105,7 +104,6 @@ class IncidentRepository:
         incident_id: str,
         new_status: IncidentStatus | str,
     ) -> Incident | None:
-
         validated_status = IncidentStatus(new_status)
 
         with get_connection(self.database_path) as connection:
@@ -117,7 +115,7 @@ class IncidentRepository:
             if row is None:
                 return None
 
-            updated_at = datetime.now(timezone.utc).isoformat()
+            updated_at = datetime.now(UTC).isoformat()
 
             connection.execute(
                 """

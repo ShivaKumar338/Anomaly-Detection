@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from incident_copilot.investigation.workflow import (
     create_investigation_workflow,
@@ -20,7 +20,7 @@ def create_test_repository(tmp_path):
 
 
 def create_test_incident():
-    detected_at = datetime.now(timezone.utc)
+    detected_at = datetime.now(UTC)
 
     evidence = AnomalyEvidence(
         mse=0.002,
@@ -69,12 +69,12 @@ def create_initial_state(incident_id):
         "telemetry_thresholds": {},
         "log_records": [
             {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "level": "WARNING",
                 "message": "CPU utilization is unusually high.",
             },
             {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "level": "ERROR",
                 "message": "Service response time exceeded the limit.",
             },

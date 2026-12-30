@@ -1,5 +1,5 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -8,7 +8,7 @@ from incident_copilot.investigation.log_inspector import inspect_logs
 
 @pytest.fixture
 def log_records():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return [
         {
@@ -129,7 +129,7 @@ def test_rejects_naive_timestamp(log_records):
 
 
 def test_rejects_invalid_time_window(log_records):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     with pytest.raises(ValueError, match="cannot be after"):
         inspect_logs(

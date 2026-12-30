@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -22,7 +22,7 @@ def make_evidence():
 
 
 def make_incident():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return Incident(
         machine_id="machine-1-1",
@@ -79,7 +79,7 @@ def test_incident_generates_unique_ids():
 
 
 def test_reject_incident_without_evidence():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     with pytest.raises(ValidationError):
         Incident(

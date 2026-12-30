@@ -1,5 +1,5 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -9,7 +9,7 @@ from incident_copilot.rca.evidence_correlator import correlate_evidence
 
 @pytest.fixture
 def base_time():
-    return datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
+    return datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture

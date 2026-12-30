@@ -1,9 +1,9 @@
 
+from datetime import UTC, datetime
+
 import pytest
-from datetime import datetime, timezone
 
 from incident_copilot.ingestion.prediction_client import PredictionResult
-from incident_copilot.schemas.incident import IncidentStatus
 from incident_copilot.services.incident_intake import IncidentIntakeService
 from incident_copilot.storage.database import initialize_database
 from incident_copilot.storage.incident_repository import IncidentRepository
@@ -131,7 +131,7 @@ def test_mixed_predictions_only_save_anomalies(intake_service):
 
 def test_detection_timestamp_is_preserved(intake_service):
     timestamp = datetime(
-        2026, 12, 25, 10, 30, tzinfo=timezone.utc
+        2026, 12, 25, 10, 30, tzinfo=UTC
     )
 
     predictions = [

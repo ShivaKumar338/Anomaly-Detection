@@ -7,7 +7,6 @@ from incident_copilot.rca.schemas import (
     RootCauseHypothesis,
 )
 
-
 RCAStatus = Literal[
     "pending",
     "in_progress",
@@ -43,6 +42,10 @@ class RCAState(TypedDict):
 
     # Intermediate agent outputs.
     correlation_result: dict[str, Any]
+
+    # Retrieved knowledge is contextual information, not incident evidence.
+    knowledge_context: list[dict[str, Any]]
+
     reasoning_result: Any
     validated_reasoning: Any
 

@@ -24,7 +24,7 @@ def group_overlapping_incidents(
 
     grouped_results: list[Incident] = []
 
-    for machine_id, machine_incidents in incidents_by_machine.items():
+    for machine_incidents in incidents_by_machine.values():
         machine_incidents.sort(
             key=lambda incident: (
                 min(e.start_row for e in incident.evidence),

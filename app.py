@@ -3,7 +3,7 @@ import io
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -12,12 +12,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from incident_copilot.api import (
-    router as incident_router,
-    set_prediction_function,
-)
+from incident_copilot.api import router as incident_router
+from incident_copilot.api import set_prediction_function
 from incident_copilot.storage.database import initialize_database
-
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -73,8 +70,8 @@ model = None
 
 
 class PredictionRequest(BaseModel):
-    sequence: List[List[float]]
-    threshold: Optional[float] = DEFAULT_THRESHOLD
+    sequence: list[list[float]]
+    threshold: float | None = DEFAULT_THRESHOLD
 
 
 def load_model():
@@ -116,11 +113,10 @@ def load_model():
     return model
 
 
-def validate_sequence(sequence):
+def validate_sequence(sequence: list[list[float]]) -> np.ndarray:
     """
     Validate a 40-row sequence containing 11 features.
     """
-
     if not isinstance(sequence, list) or len(sequence) != SEQUENCE_LENGTH:
         raise ValueError(
             f"sequence must contain exactly {SEQUENCE_LENGTH} rows"
@@ -129,7 +125,6 @@ def validate_sequence(sequence):
     values = []
 
     for row_index, row in enumerate(sequence):
-
         if not isinstance(row, list) or len(row) != len(FEATURES):
             raise ValueError(
                 f"row {row_index} must contain exactly "
@@ -140,11 +135,10 @@ def validate_sequence(sequence):
             values.append(
                 [float(value) for value in row]
             )
-
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as exc:
             raise ValueError(
                 f"row {row_index} contains a non-numeric value"
-            )
+            ) from exc
 
     array = np.asarray(
         values,
@@ -159,13 +153,15 @@ def validate_sequence(sequence):
     return array
 
 
-def predict_sequences(sequences, threshold):
+def predict_sequences(
+    sequences: list[np.ndarray],
+    threshold: float,
+) -> list[dict[str, Any]]:
     """
     Run batch inference using the LSTM Autoencoder.
 
     Accepts multiple 40-row windows in one batch.
     """
-
     loaded_model = load_model()
 
     batch = np.asarray(
@@ -288,7 +284,7 @@ def predict_json(payload: PredictionRequest):
             content={"error": str(exc)},
         )
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return JSONResponse(
             status_code=500,
             content={
@@ -299,7 +295,7 @@ def predict_json(payload: PredictionRequest):
 
 @app.post("/api/predict-upload")
 def predict_upload(
-    file: UploadFile = File(...),
+    file: UploadFile = File(...),  # noqa: B008
     step: int = Form(10),
     threshold: float = Form(DEFAULT_THRESHOLD),
 ):
@@ -394,7 +390,7 @@ def predict_upload(
             content={"error": str(exc)},
         )
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return JSONResponse(
             status_code=500,
             content={
@@ -506,6 +502,6 @@ if __name__ == "__main__":
     uvicorn.run(
         "app:app",
         host="0.0.0.0",
-        port=int(os.environ.get("PORT", 5000)),
+        port=int(os.environ.get("PORT", "5000")),
         reload=False,
     )

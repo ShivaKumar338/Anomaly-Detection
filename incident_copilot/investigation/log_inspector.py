@@ -3,7 +3,6 @@ from collections import Counter
 from datetime import datetime
 from typing import Any
 
-
 VALID_LOG_LEVELS = {
     "DEBUG",
     "INFO",
@@ -28,13 +27,17 @@ def inspect_logs(
     if not records:
         raise ValueError("Log records cannot be empty")
 
-    if start_time is not None:
-        if start_time.tzinfo is None or start_time.utcoffset() is None:
-            raise ValueError("start_time must be timezone-aware")
+    if (
+        start_time is not None
+        and (start_time.tzinfo is None or start_time.utcoffset() is None)
+    ):
+        raise ValueError("start_time must be timezone-aware")
 
-    if end_time is not None:
-        if end_time.tzinfo is None or end_time.utcoffset() is None:
-            raise ValueError("end_time must be timezone-aware")
+    if (
+        end_time is not None
+        and (end_time.tzinfo is None or end_time.utcoffset() is None)
+    ):
+        raise ValueError("end_time must be timezone-aware")
 
     if start_time and end_time and start_time > end_time:
         raise ValueError("start_time cannot be after end_time")
@@ -43,7 +46,7 @@ def inspect_logs(
 
     for index, record in enumerate(records):
         if not isinstance(record, dict):
-            raise ValueError(
+            raise TypeError(
                 f"Log record {index} must be a dictionary"
             )
 
@@ -60,16 +63,14 @@ def inspect_logs(
 
         if isinstance(timestamp, str):
             try:
-                timestamp = datetime.fromisoformat(
-                    timestamp.replace("Z", "+00:00")
-                )
+                timestamp = datetime.fromisoformat(timestamp)
             except ValueError:
                 raise ValueError(
                     f"Invalid timestamp in log record {index}"
                 )
 
         if not isinstance(timestamp, datetime):
-            raise ValueError(
+            raise TypeError(
                 f"Timestamp in log record {index} must be a datetime "
                 "or ISO 8601 string"
             )
@@ -82,7 +83,7 @@ def inspect_logs(
         level = record["level"]
 
         if not isinstance(level, str):
-            raise ValueError(
+            raise TypeError(
                 f"Log level in record {index} must be a string"
             )
 
@@ -113,8 +114,7 @@ def inspect_logs(
         for record in validated_records
         if (
             (start_time is None or record["timestamp"] >= start_time)
-            and
-            (end_time is None or record["timestamp"] <= end_time)
+            and (end_time is None or record["timestamp"] <= end_time)
         )
     ]
 

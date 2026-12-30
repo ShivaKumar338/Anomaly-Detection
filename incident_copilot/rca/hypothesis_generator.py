@@ -1,6 +1,8 @@
 
 from typing import Any
 
+from pydantic import ValidationError
+
 from incident_copilot.rca.schemas import (
     EvidenceReference,
     RootCauseHypothesis,
@@ -14,7 +16,7 @@ def _to_evidence_reference(
 
     try:
         return EvidenceReference.model_validate(observation)
-    except Exception:
+    except ValidationError:
         return None
 
 
@@ -107,10 +109,7 @@ def generate_hypotheses(
 
     hypotheses: list[RootCauseHypothesis] = []
 
-    # ---------------------------------------------------------
     # 1. Telemetry-related hypothesis.
-    # ---------------------------------------------------------
-
     if telemetry_evidence:
         hypotheses.append(
             _create_hypothesis(
@@ -133,10 +132,7 @@ def generate_hypotheses(
             )
         )
 
-    # ---------------------------------------------------------
     # 2. Application or service error hypothesis.
-    # ---------------------------------------------------------
-
     if log_evidence:
         hypotheses.append(
             _create_hypothesis(
@@ -159,10 +155,7 @@ def generate_hypotheses(
             )
         )
 
-    # ---------------------------------------------------------
     # 3. Anomaly detection hypothesis.
-    # ---------------------------------------------------------
-
     if anomaly_evidence:
         hypotheses.append(
             _create_hypothesis(
@@ -184,10 +177,7 @@ def generate_hypotheses(
             )
         )
 
-    # ---------------------------------------------------------
     # 4. Insufficient evidence.
-    # ---------------------------------------------------------
-
     if not hypotheses:
         hypotheses.append(
             _create_hypothesis(
@@ -211,10 +201,7 @@ def generate_hypotheses(
             "Insufficient valid observations for root-cause analysis."
         )
 
-    # ---------------------------------------------------------
     # 5. Temporal relationship limitations.
-    # ---------------------------------------------------------
-
     correlations = correlation_result.get("correlations", [])
 
     if correlations:

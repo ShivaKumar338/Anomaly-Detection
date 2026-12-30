@@ -26,7 +26,7 @@ def inspect_anomaly_evidence(
 
     for item in evidence_items:
         if not isinstance(item, dict):
-            raise ValueError("Each evidence item must be a dictionary")
+            raise TypeError("Each evidence item must be a dictionary")
 
         mse = item.get("mse")
         threshold = item.get("threshold")

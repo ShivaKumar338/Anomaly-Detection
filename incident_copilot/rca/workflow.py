@@ -5,6 +5,7 @@ from incident_copilot.rca.agents import (
     evidence_correlation_agent,
     evidence_validation_agent,
     hypothesis_generation_agent,
+    knowledge_retrieval_agent,
     rca_finalizer_agent,
     reasoning_agent,
 )
@@ -22,6 +23,12 @@ def should_continue_after_hypotheses(state: RCAState) -> str:
     if state.get("rca_status") == "failed":
         return "finalize"
 
+    return "retrieve_knowledge"
+
+
+def should_continue_after_knowledge_retrieval(state: RCAState) -> str:
+    # Knowledge retrieval is optional. Even if retrieval fails,
+    # reasoning can continue using authoritative incident evidence.
     return "reason"
 
 
@@ -60,6 +67,11 @@ def create_rca_workflow():
     )
 
     builder.add_node(
+        "retrieve_knowledge",
+        knowledge_retrieval_agent,
+    )
+
+    builder.add_node(
         "reason",
         reasoning_agent,
     )
@@ -89,8 +101,16 @@ def create_rca_workflow():
         "generate_hypotheses",
         should_continue_after_hypotheses,
         {
-            "reason": "reason",
+            "retrieve_knowledge": "retrieve_knowledge",
             "finalize": "finalize",
+        },
+    )
+
+    builder.add_conditional_edges(
+        "retrieve_knowledge",
+        should_continue_after_knowledge_retrieval,
+        {
+            "reason": "reason",
         },
     )
 

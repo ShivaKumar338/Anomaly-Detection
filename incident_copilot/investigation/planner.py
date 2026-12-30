@@ -1,3 +1,4 @@
+
 from typing import Any
 
 from incident_copilot.investigation.state import InvestigationState
@@ -72,7 +73,9 @@ def investigation_planner_node(
             "investigation_status": "in_progress",
         }
 
-    except Exception as exc:
+    # Intentional workflow boundary: convert unexpected planner failures
+    # into structured investigation state.
+    except Exception as exc:  # noqa: BLE001
         return {
             "investigation_plan": [],
             "investigation_status": "failed",

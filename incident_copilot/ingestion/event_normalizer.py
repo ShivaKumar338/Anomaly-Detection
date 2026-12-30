@@ -1,13 +1,13 @@
 
 from datetime import datetime
 
+from incident_copilot.ingestion.prediction_client import PredictionResult
 from incident_copilot.schemas.incident import (
     AnomalyEvidence,
     Incident,
     IncidentSeverity,
     utc_now,
 )
-from incident_copilot.ingestion.prediction_client import PredictionResult
 
 
 def normalize_prediction(
