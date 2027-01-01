@@ -16,7 +16,11 @@ from incident_copilot.ingestion.prediction_client import PredictionResult
 from incident_copilot.investigation.workflow import (
     create_investigation_workflow,
 )
+from incident_copilot.rca.schemas import RCAReport
 from incident_copilot.rca.workflow import create_rca_workflow
+from incident_copilot.remediation.workflow import (
+    create_remediation_workflow,
+)
 from incident_copilot.schemas.incident import (
     Incident,
     IncidentStatus,
@@ -239,6 +243,14 @@ class RCARequest(BaseModel):
 
     log_start_time: datetime | None = None
     log_end_time: datetime | None = None
+
+
+class RemediationRequest(BaseModel):
+    """Validated RCA report submitted for remediation planning."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rca_report: RCAReport
 
 
 # ============================================================
@@ -485,19 +497,13 @@ def analyze_incident_root_cause(
 
     initial_state = {
         "incident_id": incident_id,
-
         "incident_context": investigation.incident_context,
         "collected_evidence": investigation.collected_evidence,
-
-        # Original source inputs are required because the
-        # Phase 2 response contains aggregated summaries.
         "telemetry_records": payload.telemetry_records,
         "telemetry_thresholds": payload.telemetry_thresholds,
-
         "log_records": payload.log_records,
         "log_start_time": log_start_time,
         "log_end_time": log_end_time,
-
         "anomaly_evidence_status": (
             investigation.anomaly_evidence_status
         ),
@@ -507,18 +513,14 @@ def analyze_incident_root_cause(
         "log_evidence_status": (
             investigation.log_evidence_status
         ),
-
         "rca_status": "pending",
-
         "correlation_result": {},
         "reasoning_result": None,
         "validated_reasoning": None,
-
         "hypotheses": [],
         "selected_hypothesis_id": None,
         "conclusion": None,
         "summary": None,
-
         "limitations": limitations,
         "rca_report": None,
         "errors": [],
@@ -569,6 +571,126 @@ def analyze_incident_root_cause(
         "incident_id": incident_id,
         "rca_status": result["rca_status"],
         "report": report.model_dump(mode="json"),
+        "errors": result.get("errors", []),
+    }
+
+
+# ============================================================
+# PHASE 5 — REMEDIATION RECOMMENDATIONS
+# ============================================================
+
+@router.post("/{incident_id}/remediation")
+def recommend_incident_remediation(
+    incident_id: str,
+    payload: RemediationRequest,
+):
+    """
+    Generate a risk-assessed remediation plan from a validated RCA report.
+
+    Remediation is recommendation-only:
+    - It does not rerun RCA.
+    - It does not execute recommended actions.
+    - It does not update incident lifecycle status.
+    """
+
+    # --------------------------------------------------------
+    # 1. Verify that the incident exists.
+    # --------------------------------------------------------
+
+    incident = repository.get_by_id(incident_id)
+
+    if incident is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found",
+        )
+
+    # --------------------------------------------------------
+    # 2. Validate RCA report identity.
+    # --------------------------------------------------------
+
+    report = payload.rca_report
+
+    if report.incident_id != incident_id:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "RCA report incident ID does not match "
+                "the URL incident ID"
+            ),
+        )
+
+    # --------------------------------------------------------
+    # 3. Construct trusted incident context.
+    # --------------------------------------------------------
+
+    incident_context = {
+        "machine_id": incident.machine_id,
+        "severity": incident.severity.value,
+        "status": incident.status.value,
+        "title": incident.title,
+        "description": incident.description,
+        "first_seen": incident.first_seen.isoformat(),
+        "last_seen": incident.last_seen.isoformat(),
+    }
+
+    # --------------------------------------------------------
+    # 4. Construct the remediation workflow state.
+    # --------------------------------------------------------
+
+    initial_state = {
+        "rca_report": report,
+        "incident_id": incident_id,
+        "incident_context": incident_context,
+        "candidate_recommendations": [],
+        "recommendations": [],
+        "validation_errors": [],
+        "limitations": list(report.limitations),
+        "remediation_status": "pending",
+        "remediation_plan": None,
+        "errors": [],
+    }
+
+    # --------------------------------------------------------
+    # 5. Execute the independent remediation workflow.
+    # --------------------------------------------------------
+
+    try:
+        workflow = create_remediation_workflow()
+        result = workflow.invoke(initial_state)
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Remediation workflow execution failed: {exc}",
+        ) from exc
+
+    # --------------------------------------------------------
+    # 6. Verify that a remediation plan was produced.
+    # --------------------------------------------------------
+
+    plan = result.get("remediation_plan")
+
+    if plan is None:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Remediation workflow completed without "
+                "producing a remediation plan"
+            ),
+        )
+
+    # --------------------------------------------------------
+    # 7. Return the recommendation-only result.
+    # --------------------------------------------------------
+
+    return {
+        "incident_id": incident_id,
+        "remediation_status": result.get(
+            "remediation_status",
+            "unknown",
+        ),
+        "plan": plan.model_dump(mode="json"),
         "errors": result.get("errors", []),
     }
 

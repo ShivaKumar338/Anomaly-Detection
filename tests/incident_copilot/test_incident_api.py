@@ -11,6 +11,10 @@ from incident_copilot.rca.schemas import (
     RCAReport,
     RootCauseHypothesis,
 )
+from incident_copilot.remediation.schemas import (
+    RemediationPlan,
+    RemediationPlanStatus,
+)
 from incident_copilot.schemas.incident import (
     AnomalyEvidence,
     Incident,
@@ -21,6 +25,7 @@ from incident_copilot.storage.incident_repository import IncidentRepository
 # ============================================================
 # FIXTURES
 # ============================================================
+
 
 @pytest.fixture
 def anyio_backend():
@@ -90,6 +95,7 @@ async def client(repository):
 # ============================================================
 # EXISTING INCIDENT ENDPOINT TESTS
 # ============================================================
+
 
 @pytest.mark.anyio
 async def test_list_incidents_empty(client):
@@ -197,6 +203,7 @@ async def test_filter_incidents_by_machine(
 # BATCH PREDICTION TEST HELPERS
 # ============================================================
 
+
 def make_ingestion_window(start_row):
     return {
         "start_row": start_row,
@@ -246,6 +253,7 @@ def mock_prediction_function(results):
 # ============================================================
 # INCIDENT INGESTION TESTS
 # ============================================================
+
 
 @pytest.mark.anyio
 async def test_ingest_normal_predictions_create_no_incidents(
@@ -531,6 +539,7 @@ async def test_ingest_returns_500_when_prediction_fails(
 # INVESTIGATION API TEST HELPERS
 # ============================================================
 
+
 def make_telemetry_record():
     return {
         "cpu_r": 0.8,
@@ -567,6 +576,7 @@ def make_log_records():
 # ============================================================
 # INVESTIGATION API TESTS
 # ============================================================
+
 
 @pytest.mark.anyio
 async def test_investigate_incident_collects_all_evidence(
@@ -655,6 +665,7 @@ async def test_investigate_nonexistent_incident_returns_404(client):
 # ============================================================
 # ROOT CAUSE ANALYSIS API TEST HELPERS
 # ============================================================
+
 
 def make_rca_payload(
     incident_id,
@@ -766,6 +777,7 @@ class MockRCAWorkflow:
 # ============================================================
 # ROOT CAUSE ANALYSIS API TESTS
 # ============================================================
+
 
 @pytest.mark.anyio
 async def test_rca_endpoint_completes_successfully(
@@ -1024,3 +1036,245 @@ async def test_rca_returns_500_when_workflow_reports_failure(
     assert "Mock reasoning failure" in (
         response.json()["detail"]["errors"]
     )
+
+
+# ============================================================
+# REMEDIATION API TEST HELPERS
+# ============================================================
+
+
+def make_remediation_payload(incident_id):
+    return {
+        "rca_report": make_mock_rca_report(incident_id).model_dump(
+            mode="json"
+        )
+    }
+
+
+def make_diagnostic_remediation_plan(incident_id):
+    return RemediationPlan(
+        incident_id=incident_id,
+        rca_conclusion=RCAConclusion.INSUFFICIENT_EVIDENCE,
+        status=RemediationPlanStatus.DIAGNOSTIC_ONLY,
+        recommendations=[],
+        limitations=[
+            "Insufficient supporting evidence for corrective actions."
+        ],
+    )
+
+
+# ============================================================
+# REMEDIATION API TESTS
+# ============================================================
+
+
+@pytest.mark.anyio
+async def test_remediation_endpoint_completes_successfully(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    plan = make_diagnostic_remediation_plan(saved.incident_id)
+    captured_state = {}
+
+    workflow = MockRCAWorkflow(
+        result={
+            "remediation_status": "completed",
+            "remediation_plan": plan,
+            "errors": [],
+        },
+        captured_state=captured_state,
+    )
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_remediation_workflow",
+        lambda: workflow,
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/remediation",
+        json=make_remediation_payload(saved.incident_id),
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["incident_id"] == saved.incident_id
+    assert result["remediation_status"] == "completed"
+    assert result["plan"]["status"] == "diagnostic_only"
+    assert result["errors"] == []
+
+    assert captured_state["incident_id"] == saved.incident_id
+    assert (
+        captured_state["incident_context"]["severity"]
+        == saved.severity.value
+    )
+
+
+@pytest.mark.anyio
+async def test_remediation_nonexistent_incident_returns_404(client):
+    response = await client.post(
+        "/api/incidents/nonexistent-id/remediation",
+        json=make_remediation_payload("nonexistent-id"),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Incident not found"
+
+
+@pytest.mark.anyio
+async def test_remediation_rejects_mismatched_rca_incident_id(
+    client,
+    repository,
+    sample_incident,
+):
+    saved = repository.save(sample_incident)
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/remediation",
+        json=make_remediation_payload("different-incident-id"),
+    )
+
+    assert response.status_code == 422
+    assert "does not match" in response.json()["detail"]
+
+
+@pytest.mark.anyio
+async def test_remediation_rejects_invalid_rca_report(
+    client,
+    repository,
+    sample_incident,
+):
+    saved = repository.save(sample_incident)
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/remediation",
+        json={
+            "rca_report": {
+                "incident_id": saved.incident_id,
+            }
+        },
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_remediation_returns_blocked_plan(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    plan = RemediationPlan(
+        incident_id=saved.incident_id,
+        rca_conclusion=RCAConclusion.INSUFFICIENT_EVIDENCE,
+        status=RemediationPlanStatus.BLOCKED,
+        recommendations=[],
+        limitations=[
+            "Remediation could not be generated."
+        ],
+    )
+
+    workflow = MockRCAWorkflow(
+        result={
+            "remediation_status": "failed",
+            "remediation_plan": plan,
+            "errors": ["Recommendation validation failed."],
+        },
+    )
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_remediation_workflow",
+        lambda: workflow,
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/remediation",
+        json=make_remediation_payload(saved.incident_id),
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["plan"]["status"] == "blocked"
+    assert result["remediation_status"] == "failed"
+    assert result["errors"]
+
+
+@pytest.mark.anyio
+async def test_remediation_returns_500_when_workflow_raises(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+
+    class FailingWorkflow:
+        def invoke(self, state):
+            raise RuntimeError("Simulated workflow failure")
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_remediation_workflow",
+        lambda: FailingWorkflow(),
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/remediation",
+        json=make_remediation_payload(saved.incident_id),
+    )
+
+    assert response.status_code == 500
+    assert (
+        "Remediation workflow execution failed"
+        in response.json()["detail"]
+    )
+
+
+@pytest.mark.anyio
+async def test_remediation_does_not_change_incident_status(
+    client,
+    repository,
+    sample_incident,
+    monkeypatch,
+):
+    saved = repository.save(sample_incident)
+    original_status = saved.status
+
+    plan = make_diagnostic_remediation_plan(saved.incident_id)
+
+    workflow = MockRCAWorkflow(
+        result={
+            "remediation_status": "completed",
+            "remediation_plan": plan,
+            "errors": [],
+        },
+    )
+
+    monkeypatch.setattr(
+        incident_api,
+        "create_remediation_workflow",
+        lambda: workflow,
+    )
+
+    response = await client.post(
+        f"/api/incidents/{saved.incident_id}/remediation",
+        json=make_remediation_payload(saved.incident_id),
+    )
+
+    assert response.status_code == 200
+
+    updated_incident = repository.get_by_id(saved.incident_id)
+
+    assert updated_incident.status == original_status
